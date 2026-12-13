@@ -171,6 +171,22 @@ td:first-child{
 #forecastTable .forecast-cumulative td{
     border-bottom:2px solid #333333;
 }
+
+#forecastTable td.forecast-tariff-0{
+    background:#cdd5ef;
+}
+
+#forecastTable td.forecast-tariff-1{
+    background:#f1f5f9;
+}
+
+#forecastTable th.forecast-tariff-0{
+    background:#4338ca;
+}
+
+#forecastTable th.forecast-tariff-1{
+    background:#3730a3;
+}
 </style>
 </head>
 <body>
@@ -249,7 +265,7 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
 
 <section>
 <h2 class="section-title">My 18-month fixed deal forecast</h2>
-<div class="note">Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts this month and covers 18 full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Standing charges are included.</div>
+<div class="note">Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts this month and covers 18 full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Column shading alternates when the flex tariff changes. Standing charges are included.</div>
 <div class="table-wrap">
 <table id="forecastTable" style="display:none;">
     <thead>
@@ -360,6 +376,9 @@ function drawMonthlyForecast(rateRows, currentRate){
         const year = monthStart.getUTCFullYear();
         const month = monthStart.getUTCMonth();
         const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        const monthStartDate =
+            `${year}-${String(month + 1).padStart(2, "0")}-01`;
+        const startingRate = rateForDate(monthStartDate);
         const elecUsage = MONTHLY_ELEC_USE[month];
         const gasUsage = MONTHLY_GAS_USE[month];
         let flexElec = 0;
@@ -391,6 +410,7 @@ function drawMonthlyForecast(rateRows, currentRate){
         forecast.push({
             label:`${MONTH_NAMES[month].substring(0, 3)} '${String(year).slice(-2)}`,
             fullLabel:`${MONTH_NAMES[month]} ${year}`,
+            tariffDate:startingRate.date,
             elecUsage, gasUsage, fixedElec, flexElec, fixedGas, flexGas,
             fixedTotal, flexTotal, elecSavings, gasSavings, savings,
             cumulativeSavings
@@ -399,10 +419,18 @@ function drawMonthlyForecast(rateRows, currentRate){
 
     const table = document.getElementById("forecastTable");
     const header = table.querySelector("thead tr");
+    let tariffPeriod = -1;
+    let previousTariffDate = null;
     forecast.forEach(row => {
+        if(row.tariffDate !== previousTariffDate){
+            tariffPeriod++;
+            previousTariffDate = row.tariffDate;
+        }
+        row.tariffClass = `forecast-tariff-${tariffPeriod % 2}`;
         const th = document.createElement("th");
         th.textContent = row.label;
-        th.title = row.fullLabel;
+        th.title = `${row.fullLabel} — flex tariff effective ${row.tariffDate}`;
+        th.className = row.tariffClass;
         header.appendChild(th);
     });
     const tbody = document.querySelector("#forecastTable tbody");
@@ -423,7 +451,7 @@ function drawMonthlyForecast(rateRows, currentRate){
             const cell = forecastSavingsCell(row[series.key]);
             const td = document.createElement("td");
             td.textContent = cell.text;
-            td.className = cell.className;
+            td.className = `${cell.className} ${row.tariffClass}`;
             tr.appendChild(td);
         });
         tbody.appendChild(tr);
