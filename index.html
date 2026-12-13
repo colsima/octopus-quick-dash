@@ -24,7 +24,7 @@ h1{
     display:grid;
     grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
     gap:15px;
-    margin-bottom:20px;
+    margin-bottom:5px;
 }
 
 .card{
@@ -83,7 +83,7 @@ td:first-child{
 }
 
 .section-title{
-    margin:28px 0 10px;
+    margin:10px 0 10px;
 }
 
 .table-wrap{
@@ -148,6 +148,29 @@ td:first-child{
 .rate-change-neutral{
     color:#666;
 }
+
+.savings-positive{
+    color:#2e7d32;
+}
+
+.savings-negative{
+    color:#c62828;
+}
+
+#forecastTable{
+    width:max-content;
+    min-width:100%;
+}
+
+#forecastTable th,
+#forecastTable td{
+    white-space:nowrap;
+}
+
+#forecastTable .forecast-cumulative th,
+#forecastTable .forecast-cumulative td{
+    border-bottom:2px solid #333333;
+}
 </style>
 </head>
 <body>
@@ -164,7 +187,7 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
     </div>
 
     <div class="card">
-        <h3>My Fix vs <b>Current Flex</b></h3>
+        <h3 id="flexComparisonLabel">My Fix vs Latest Flex</h3>
         <div class="value" id="flexDifference">-</div>
     </div>
 
@@ -184,7 +207,7 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
 <div class="history-grid">
 <section>
 <h2 class="section-title">Flexible Octopus rate history</h2>
-<div class="note">Daily rates from the past 24 months only. Estimated annual costs use the usage above. Percentages show change from the immediately preceding period; the oldest row has no comparison.</div>
+<div class="note">Daily rates from the past 24 months, including upcoming published rates. Estimated annual costs use the usage above. Percentages show change from the immediately preceding period; the oldest row has no comparison.</div>
 <div class="table-wrap">
 <table id="resultsTable" style="display:none;">
     <thead>
@@ -224,11 +247,33 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
 </section>
 </div>
 
+<section>
+<h2 class="section-title">My 18-month fixed deal forecast</h2>
+<div class="note">Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts this month and covers 18 full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Standing charges are included.</div>
+<div class="table-wrap">
+<table id="forecastTable" style="display:none;">
+    <thead>
+        <tr>
+            <th>Comparison</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+</div>
+</section>
+
 <script>
 
+const MONTHLY_ELEC_USE = [473, 373, 433, 376, 398, 387, 391, 249, 375, 418, 434, 462];
+const MONTHLY_GAS_USE = [2465, 1992, 1388, 618, 225, 116, 114, 59, 352, 1092, 1792, 2159];
+const MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+];
 const ELEC_USE = 4500;
 const GAS_USE = 12750;
 const HISTORY_MONTHS = 24;
+const FORECAST_MONTHS = 18;
 const MY_CURRENT_FIX = {
     elecRate: 26.6789,
     elecSC: 60.8903,
@@ -275,6 +320,115 @@ function annualCost(er, es, gr, gs){
         (365 * gs) / 100;
 
     return elec + gas;
+}
+
+function monthlyFuelCost(usage, unitRate, standingCharge, days){
+    return (usage * unitRate + days * standingCharge) / 100;
+}
+
+function forecastSavingsCell(savings){
+    const className = savings < -0.005
+        ? "savings-negative"
+        : "savings-positive";
+    const sign = savings > 0.005 ? "+" : savings < -0.005 ? "-" : "";
+    return {
+        text:`${sign}£${Math.abs(savings).toFixed(2)}`,
+        className
+    };
+}
+
+function drawMonthlyForecast(rateRows, currentRate){
+    const now = new Date();
+    const rates = [...rateRows].sort((a, b) => a.date.localeCompare(b.date));
+    const rateForDate = date => {
+        let applicable = currentRate;
+        for(const rate of rates){
+            if(rate.date > date) break;
+            applicable = rate;
+        }
+        return applicable;
+    };
+    let cumulativeSavings = 0;
+    const forecast = [];
+
+    for(let index = 0; index < FORECAST_MONTHS; index++){
+        const monthStart = new Date(Date.UTC(
+            now.getUTCFullYear(),
+            now.getUTCMonth() + index,
+            1
+        ));
+        const year = monthStart.getUTCFullYear();
+        const month = monthStart.getUTCMonth();
+        const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        const elecUsage = MONTHLY_ELEC_USE[month];
+        const gasUsage = MONTHLY_GAS_USE[month];
+        let flexElec = 0;
+        let flexGas = 0;
+
+        for(let day = 1; day <= days; day++){
+            const date = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            const rate = rateForDate(date);
+            flexElec += monthlyFuelCost(
+                elecUsage / days, rate.elecRate, rate.elecSC, 1
+            );
+            flexGas += monthlyFuelCost(
+                gasUsage / days, rate.gasRate, rate.gasSC, 1
+            );
+        }
+
+        const fixedElec = monthlyFuelCost(
+            elecUsage, MY_CURRENT_FIX.elecRate, MY_CURRENT_FIX.elecSC, days
+        );
+        const fixedGas = monthlyFuelCost(
+            gasUsage, MY_CURRENT_FIX.gasRate, MY_CURRENT_FIX.gasSC, days
+        );
+        const fixedTotal = fixedElec + fixedGas;
+        const flexTotal = flexElec + flexGas;
+        const elecSavings = flexElec - fixedElec;
+        const gasSavings = flexGas - fixedGas;
+        const savings = elecSavings + gasSavings;
+        cumulativeSavings += savings;
+        forecast.push({
+            label:`${MONTH_NAMES[month].substring(0, 3)} '${String(year).slice(-2)}`,
+            fullLabel:`${MONTH_NAMES[month]} ${year}`,
+            elecUsage, gasUsage, fixedElec, flexElec, fixedGas, flexGas,
+            fixedTotal, flexTotal, elecSavings, gasSavings, savings,
+            cumulativeSavings
+        });
+    }
+
+    const table = document.getElementById("forecastTable");
+    const header = table.querySelector("thead tr");
+    forecast.forEach(row => {
+        const th = document.createElement("th");
+        th.textContent = row.label;
+        th.title = row.fullLabel;
+        header.appendChild(th);
+    });
+    const tbody = document.querySelector("#forecastTable tbody");
+    [
+        { label:"Monthly gain / loss vs flex", key:"savings" },
+        { label:"Cumulative gain / loss", key:"cumulativeSavings" },
+        { label:"Electric monthly gain / loss", key:"elecSavings" },
+        { label:"Gas monthly gain / loss", key:"gasSavings" }
+    ].forEach(series => {
+        const tr = document.createElement("tr");
+        if(series.key === "cumulativeSavings"){
+            tr.className = "forecast-cumulative";
+        }
+        const label = document.createElement("th");
+        label.textContent = series.label;
+        tr.appendChild(label);
+        forecast.forEach(row => {
+            const cell = forecastSavingsCell(row[series.key]);
+            const td = document.createElement("td");
+            td.textContent = cell.text;
+            td.className = cell.className;
+            tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+    });
+    table.style.display = "table";
 }
 
 function annualDifference(cost, referenceCost){
@@ -515,12 +669,11 @@ async function load(){
     const cutoff = new Date();
     cutoff.setMonth(cutoff.getMonth() - HISTORY_MONTHS);
 
-    const rows = [];
+    const rateRows = [];
 
     elecRates.forEach(e => {
 
         const date = e.valid_from;
-        if(new Date(date) < cutoff) return;
 
         const es =
             elecSC.find(x => x.valid_from === date);
@@ -540,8 +693,8 @@ async function load(){
             gs.value_inc_vat
         );
 
-        rows.push({
-            date,
+        rateRows.push({
+            date:date.substring(0,10),
             elecRate:e.value_inc_vat,
             elecSC:es.value_inc_vat,
             gasRate:g.value_inc_vat,
@@ -550,31 +703,47 @@ async function load(){
         });
     });
 
-    rows.sort((a,b)=>
+    const today = new Date().toISOString().substring(0,10);
+    const displayRows = rateRows.filter(row =>
+        new Date(`${row.date}T00:00:00Z`) >= cutoff
+    );
+    displayRows.sort((a,b)=>
+        new Date(b.date)-new Date(a.date)
+    );
+    rateRows.sort((a,b)=>
         new Date(b.date)-new Date(a.date)
     );
 
-    if(!rows.length){
+    if(!displayRows.length){
         throw new Error("No matching flex rates were found in the past 24 months.");
     }
 
-    const current = rows[0];
+    const current = rateRows.find(row => row.date <= today);
+    if(!current){
+        throw new Error("No current flex rate was found.");
+    }
+    const latestFlex = rateRows[0];
+    const latestFlexDate = new Date(`${latestFlex.date}T00:00:00Z`);
+    const latestFlexPeriod =
+        `${MONTH_NAMES[latestFlexDate.getUTCMonth()].substring(0, 3)} ${latestFlexDate.getUTCFullYear()}`;
+    document.getElementById("flexComparisonLabel").textContent =
+        `My Fix vs ${latestFlex.date > today ? "Upcoming" : "Current"} Flex (${latestFlexPeriod})`;
 
     document.getElementById("flexDifference").innerHTML =
-        annualDifference(current.annual, MY_CURRENT_FIX_COST);
+        annualDifference(latestFlex.annual, MY_CURRENT_FIX_COST);
 
     const tbody =
         document.querySelector("#resultsTable tbody");
 
-    rows.forEach((r, index) => {
+    displayRows.forEach((r, index) => {
 
         const tr = document.createElement("tr");
         if(r === current){
             tr.className = "current-rate";
         }
 
-        const changes = index < rows.length - 1
-            ? percentageChanges(r, rows[index + 1])
+        const changes = index < displayRows.length - 1
+            ? percentageChanges(r, displayRows[index + 1])
             : null;
         const values = [
             { value:r.date.substring(0,10) },
@@ -597,6 +766,7 @@ async function load(){
         tbody.appendChild(tr);
     });
 
+    drawMonthlyForecast(rateRows, current);
     await loadFixDeals();
     document.getElementById("status").style.display="none";
     document.getElementById("resultsTable").style.display="table";
